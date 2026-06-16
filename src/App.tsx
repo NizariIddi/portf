@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { initializeData } from './store/portfolioStore';
+import { useState, useEffect, useCallback } from 'react';
+import { initializeData, fetchPortfolioData, PortfolioData } from './store/portfolioStore';
 import { applyTheme } from './utils/applyTheme';
 import Navbar from './components/Navbar';
 import ParticleField from './components/ParticleField';
@@ -29,20 +29,45 @@ function getRoute(): Route {
 export default function App() {
   const [route, setRoute] = useState<Route>(getRoute());
   const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<PortfolioData | null>(null);
+
+  // Load data from API
+  const loadData = useCallback(async () => {
+    const d = await fetchPortfolioData();
+    setData(d);
+    if (d?.theme) applyTheme(d.theme);
+    return d;
+  }, []);
 
   useEffect(() => {
-    // Initialize data from API and apply theme
-    initializeData().then((data) => {
-      if (data?.theme) {
-        applyTheme(data.theme);
-      }
+    initializeData().then((d) => {
+      setData(d);
+      if (d?.theme) applyTheme(d.theme);
     }).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    const handleHash = () => setRoute(getRoute());
+    const handleHash = () => {
+      const newRoute = getRoute();
+      if (newRoute === 'portfolio' && route === 'admin') {
+        loadData();
+      }
+      setRoute(newRoute);
+    };
     window.addEventListener('hashchange', handleHash);
     return () => window.removeEventListener('hashchange', handleHash);
+  }, [route, loadData]);
+
+  // Secret keyboard shortcut: Ctrl+Shift+A opens admin
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.key === 'A') {
+        e.preventDefault();
+        window.location.hash = '#/admin';
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
   const handleAdminLogin = () => {
@@ -51,11 +76,14 @@ export default function App() {
 
   const handleAdminLogout = () => {
     sessionStorage.removeItem('admin_auth');
-    window.location.hash = '#home';
-    setRoute('portfolio');
+    // Re-fetch fresh data before showing portfolio
+    loadData().then(() => {
+      window.location.hash = '#home';
+      setRoute('portfolio');
+    });
   };
 
-  if (loading) {
+  if (loading || !data) {
     return (
       <div className="min-h-screen bg-dark-950 flex items-center justify-center">
         <div className="flex flex-col items-center gap-4">
@@ -79,13 +107,13 @@ export default function App() {
       <ParticleField />
       <Navbar />
       <main className="relative z-10">
-        <Hero />
-        <About />
-        <Skills />
-        <Services />
-        <Projects />
-        <Experience />
-        <Contact />
+        <Hero data={data.hero} />
+        <About data={data.about} />
+        <Skills data={data.skills} />
+        <Services data={data.services} />
+        <Projects data={data.projects} />
+        <Experience data={data.experience} />
+        <Contact data={data.contact} />
       </main>
       <Footer />
     </div>
